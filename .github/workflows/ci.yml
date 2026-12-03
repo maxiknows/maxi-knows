@@ -93,9 +93,23 @@ jobs:
             -v ON_ERROR_STOP=1 --single-transaction -f - \
             < migrations/001_initial_schema.sql
 
-      # Kør Go-tests
+      # Kør Go-tests med race detection og uden cache
       - name: Run tests
-        run: go test ./... -count=1
+        run: go test -race -count=1 ./...
+
+      # Statisk analyse med golangci-lint
+      - name: Lint with golangci-lint
+        uses: golangci/golangci-lint-action@db9de0fc1a667e1a49d2291a1a042dff081d78f6 # v9
+        with:
+          version: v2.14.0
+          working-directory: go
+          args: --config ../.github/linters/.golangci.yml
+
+      # Tjek kendte sårbarheder i afhængigheder
+      - name: Check dependencies for reachable vulnerabilities
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
 
       # Byg Go-applikationen
       - name: Build application
