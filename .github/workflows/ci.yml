@@ -1,4 +1,3 @@
-
 # Navnet på workflowet i GitHub Actions
 name: Go CI
 
@@ -46,6 +45,25 @@ jobs:
     # GitHub stiller en Linux-maskine til rådighed
     runs-on: ubuntu-latest
 
+    # Midlertidig PostgreSQL-database til Go-tests
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: maxiknows_test
+          POSTGRES_USER: maxiknows
+          POSTGRES_PASSWORD: testpassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U maxiknows -d maxiknows_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      TEST_DATABASE_URL: "postgresql://maxiknows:testpassword@localhost:5432/maxiknows_test?sslmode=disable"
+
     # Standardindstillinger for run-kommandoer
     defaults:
       run:
@@ -67,9 +85,17 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
 
+      # Opret databasestrukturen
+      - name: Initialize test database
+        run: |
+          docker exec -i ${{ job.services.postgres.id }} \
+            psql -U maxiknows -d maxiknows_test \
+            -v ON_ERROR_STOP=1 --single-transaction -f - \
+            < migrations/001_initial_schema.sql
+
       # Kør Go-tests
       - name: Run tests
-        run: go test ./...
+        run: go test ./... -count=1
 
       # Byg Go-applikationen
       - name: Build application
@@ -116,7 +142,7 @@ jobs:
           # Giv Docker-imaget et navn og tag
           tags: maxi-knows:latest
 
-  
+
   # Job 3: Publicer Docker-imaget til GHCR
   publish-image:
 
@@ -166,10 +192,24 @@ jobs:
             ghcr.io/maxiknows/maxi-knows:sha-${{ github.sha }}
 
 
-##Smoke test job
+  ##Smoke test job
   smoke-test:
     needs: test-and-build
     runs-on: ubuntu-latest
+
+    # Midlertidig PostgreSQL-database til smoke-tests
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: maxiknows_test
+          POSTGRES_USER: maxiknows
+          POSTGRES_PASSWORD: testpassword
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U maxiknows -d maxiknows_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout repository
@@ -180,14 +220,27 @@ jobs:
       - name: Build image
         run: docker build -t maxi-knows:smoke .
 
+      # Opret databasestrukturen og indsæt testdata
       - name: Create test database
         run: |
-          mkdir -p /tmp/smoke-data
-          sqlite3 /tmp/smoke-data/whoknows.db < scripts/smoke-schema.sql
-          sudo chown -R 10001:10001 /tmp/smoke-data
+          docker exec -i ${{ job.services.postgres.id }} \
+            psql -U maxiknows -d maxiknows_test \
+            -v ON_ERROR_STOP=1 --single-transaction -f - \
+            < go/migrations/001_initial_schema.sql
 
+          docker exec -i ${{ job.services.postgres.id }} \
+            psql -U maxiknows -d maxiknows_test \
+            -v ON_ERROR_STOP=1 --single-transaction -f - \
+            < scripts/smoke-seed.sql
+
+      # Start applikationen på samme netværk som PostgreSQL
       - name: Start container
-        run: docker run -d --name app -p 8080:8080 -v /tmp/smoke-data:/app/data maxi-knows:smoke
+        run: |
+          docker run -d --name app \
+            --network ${{ job.services.postgres.network }} \
+            -p 8080:8080 \
+            -e DATABASE_URL="postgresql://maxiknows:testpassword@postgres:5432/maxiknows_test?sslmode=disable" \
+            maxi-knows:smoke
 
       - name: Wait for the app
         run: |
