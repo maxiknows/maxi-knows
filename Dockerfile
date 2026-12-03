@@ -1,8 +1,8 @@
 #Multistage:
 #Builder:
 #During build = RUN
-# Use Go 1.27.1 to build the application:
-FROM golang:1.27.1 AS builder
+# Use Go 1.27.4 to build the application:
+FROM golang:1.27.4 AS builder
 
 # Set /app as the working directory in the image:
 WORKDIR /app
