@@ -129,6 +129,7 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+.env.postgres
 
 # Spyder project settings
 .spyderproject
@@ -188,3 +189,4 @@ backup_files/
 go/tests/e2e/*.db
 go/tests/e2e/*.db-shm
 go/tests/e2e/*.db-wal
+
