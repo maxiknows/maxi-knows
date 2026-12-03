@@ -19,14 +19,12 @@ func InsertUserQuery(db *sql.DB) (int64, error) {
 	query := `
 		INSERT INTO users (username, email, password)
 		VALUES ('johndoe', 'john@example.com', '5f4dcc3b5aa765d61d8327deb882cf99')
+		RETURNING id
 	`
 
-	res, err := db.Exec(query)
-	if err != nil {
-		return 0, err
-	}
+	var lastID int64
 
-	lastID, err := res.LastInsertId()
+	err := db.QueryRow(query).Scan(&lastID)
 	if err != nil {
 		return 0, err
 	}
@@ -87,8 +85,8 @@ func SearchPagesQuery(db *sql.DB, searchTerm string, language string) ([]Page, e
 	query := `
 		SELECT title, url, language, content
 		FROM pages
-		WHERE language = ?
-		AND content LIKE ?
+		WHERE language = $1
+		AND content ILIKE $2 ESCAPE ''
 	`
 
 	rows, err := db.Query(query, language, "%"+searchTerm+"%")
