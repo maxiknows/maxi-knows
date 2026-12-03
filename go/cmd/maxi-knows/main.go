@@ -27,11 +27,13 @@ func main() {
 		log.Fatalf("database not found at %s: %v", dbPath, err)
 	}
 
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sql.Open("sqlite", dbPath+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
+
+	db.SetMaxOpenConns(1)
 
 	// Older databases were created without this table, which made login
 	// return 500. IF NOT EXISTS makes it a no-op where it already exists.
