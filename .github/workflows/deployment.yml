@@ -13,13 +13,11 @@ on:
 permissions:
   contents: read
 
-
-# Sørger for at kun én deployment kører ad gangen, og at nye deployments ikke afbryder igangværende deployments
+# Sørger for at kun én deployment kører ad gangen
 concurrency:
   group: maxi-knows-production
   cancel-in-progress: false
 
-#Jobbet der skal udføres, med betingelser for at køre
 jobs:
   deploy:
     if: >-
@@ -31,10 +29,8 @@ jobs:
 
     runs-on: ubuntu-latest
 
-    # Tager SSH-nøgler og host information fra GitHub secrets, logger ind på Azure VM'en og kører Docker Compose kommandoer for at opdatere applikationen
     steps:
 
-        
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -57,9 +53,24 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-            # Copy Compose and Nginx configuration to the VM
+      # Kontrollér at produktionsdatabasen er klargjort
+      - name: Check database migration readiness
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          ssh -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes \
+              -i ~/.ssh/deploy_key \
+              "$SSH_USER@$SSH_HOST" \
+              'cd /home/azureuser/maxi-knows &&
+               test -s .env.production &&
+               test -f .postgres-migration-ready' || {
+                 echo "PostgreSQL migration is not ready"
+                 exit 1
+               }
 
-
+      # Copy deployment configuration to the VM
       - name: Copy deployment configuration
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -95,7 +106,6 @@ jobs:
               grafana/dashboard.json \
               "$SSH_USER@$SSH_HOST:/home/azureuser/maxi-knows/grafana/dashboard.json"
 
-
       - name: Deploy to Azure VM
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -110,10 +120,9 @@ jobs:
               'cd /home/azureuser/maxi-knows &&
                umask 077 &&
                cat > .env.grafana &&
-               sudo -n docker compose --env-file .env.grafana pull &&
-               sudo -n docker compose --env-file .env.grafana up -d'
-
-
+               sudo -n docker compose --env-file .env.grafana --env-file .env.production config --quiet &&
+               sudo -n docker compose --env-file .env.grafana --env-file .env.production pull &&
+               sudo -n docker compose --env-file .env.grafana --env-file .env.production up -d'
 
       # Test the deployed application through HTTPS
       - name: Smoke test on the VM

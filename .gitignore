@@ -130,6 +130,12 @@ ENV/
 env.bak/
 venv.bak/
 .env.postgres
+# Production environment files
+.env.production
+.env.grafana
+
+# PostgreSQL migration readiness marker
+.postgres-migration-ready
 
 # Spyder project settings
 .spyderproject
