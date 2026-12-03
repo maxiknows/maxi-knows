@@ -28,13 +28,14 @@ func SearchAPIHandler(db *sql.DB) http.HandlerFunc {
 		monitoring.SearchRequests.WithLabelValues("api").Inc()
 
 		rows, err := db.Query(
-			"SELECT url, title, content FROM pages WHERE language = ? AND content LIKE ?",
+			"SELECT url, title, content FROM pages WHERE language = $1 AND content ILIKE $2 ESCAPE ''",
 			language, "%"+q+"%",
 		)
 		if err != nil {
 			http.Error(w, "Database error", http.StatusInternalServerError)
 			return
 		}
+
 		defer rows.Close()
 
 		results := []SearchResult{}
