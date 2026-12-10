@@ -10,7 +10,7 @@ import (
 func CreateSession(db *sql.DB, tokenHash string, userID int, expiresAt time.Time) error {
 	_, err := db.Exec(
 		`INSERT INTO sessions (token_hash, user_id, expires_at)
-		 VALUES (?, ?, ?)`,
+		 VALUES ($1, $2, $3)`,
 		tokenHash,
 		userID,
 		expiresAt.Unix(),
@@ -25,12 +25,12 @@ func GetSessionUsername(db *sql.DB, tokenHash string) (string, error) {
 	var username string
 
 	err := db.QueryRow(`
-         SELECT users.username
-         FROM sessions
-         JOIN users ON sessions.user_id = users.id
-         WHERE sessions.token_hash = ?
-           AND sessions.expires_at > ?
-     `, tokenHash, time.Now().Unix()).Scan(&username)
+		SELECT users.username
+		FROM sessions
+		JOIN users ON sessions.user_id = users.id
+		WHERE sessions.token_hash = $1
+		  AND sessions.expires_at > $2
+	`, tokenHash, time.Now().Unix()).Scan(&username)
 
 	return username, err
 }
@@ -38,7 +38,7 @@ func GetSessionUsername(db *sql.DB, tokenHash string) (string, error) {
 // DeleteSession removes a session from the database.
 func DeleteSession(db *sql.DB, tokenHash string) error {
 	_, err := db.Exec(
-		"DELETE FROM sessions WHERE token_hash = ?",
+		"DELETE FROM sessions WHERE token_hash = $1",
 		tokenHash,
 	)
 
@@ -51,7 +51,7 @@ func CountUsersWithValidSessions(db *sql.DB) (int, error) {
 	var count int
 
 	err := db.QueryRow(
-		"SELECT COUNT(DISTINCT user_id) FROM sessions WHERE expires_at > ?",
+		"SELECT COUNT(DISTINCT user_id) FROM sessions WHERE expires_at > $1",
 		time.Now().Unix(),
 	).Scan(&count)
 

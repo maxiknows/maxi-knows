@@ -3,19 +3,22 @@ package storage
 import (
 	"database/sql"
 	"errors"
-	"path/filepath"
+	"os"
 	"testing"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-// Create a temporary SQLite database for testing.
+// Connect to a separate PostgreSQL database for testing.
 func setupTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 
-	dbPath := filepath.Join(t.TempDir(), "test.db")
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Fatal("TEST_DATABASE_URL is not set")
+	}
 
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sql.Open("pgx", databaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,8 +27,20 @@ func setupTestDB(t *testing.T) *sql.DB {
 		db.Close()
 	})
 
-	if err := InitDB(db); err != nil {
-		t.Fatalf("Could not initialize test database: %v", err)
+	// Ensure that tests only use the dedicated test database.
+	var databaseName string
+	if err := db.QueryRow("SELECT current_database()").Scan(&databaseName); err != nil {
+		t.Fatal(err)
+	}
+
+	if databaseName != "maxiknows_test" {
+		t.Fatal("Tests must use the maxiknows_test database")
+	}
+
+	// Reset test data before each test.
+	_, err = db.Exec("TRUNCATE TABLE sessions, users RESTART IDENTITY")
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	return db

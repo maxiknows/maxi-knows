@@ -45,6 +45,25 @@ jobs:
     # GitHub stiller en Linux-maskine til rådighed
     runs-on: ubuntu-latest
 
+    # Midlertidig PostgreSQL-database til Go-tests
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: maxiknows_test
+          POSTGRES_USER: maxiknows
+          POSTGRES_PASSWORD: testpassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U maxiknows -d maxiknows_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      TEST_DATABASE_URL: "postgresql://maxiknows:testpassword@localhost:5432/maxiknows_test?sslmode=disable"
+
     # Standardindstillinger for run-kommandoer
     defaults:
       run:
@@ -66,28 +85,27 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
 
-      # Kør Go-tests
-      # ÆNDRING: -race aktiverer race-detektoren, som fanger
-      # data races mellem goroutiner (usynlige for statisk analyse)
-      # ÆNDRING: -count=1 tvinger friske test-kørsler frem for cachede
+      # Opret databasestrukturen
+      - name: Initialize test database
+        run: |
+          docker exec -i ${{ job.services.postgres.id }} \
+            psql -U maxiknows -d maxiknows_test \
+            -v ON_ERROR_STOP=1 --single-transaction -f - \
+            < migrations/001_initial_schema.sql
+
+      # Kør Go-tests med race detection og uden cache
       - name: Run tests
         run: go test -race -count=1 ./...
 
-      # NY TRIN: Statisk analyse med golangci-lint
-      # Læser automatisk .golangci.yml fra repoets rod
-      # (inkl. new-from-rev-ratchet så ældre kode ikke blokerer)
+      # Statisk analyse med golangci-lint
       - name: Lint with golangci-lint
-        uses: golangci/golangci-lint-action@v6
+        uses: golangci/golangci-lint-action@db9de0fc1a667e1a49d2291a1a042dff081d78f6 # v9
         with:
-          version: latest
-          # Ved PRs: sammenlign kun mod PR'ens base,
-          # så ratchet følger den forgrenede kode
-          args: --new-from-rev=${{ github.event.pull_request.base.sha }}
+          version: v2.14.0
+          working-directory: go
+          args: --config ../.github/linters/.golangci.yml
 
-      # NY TRIN: Tjek kendte sårbarheder i afhængigheder.
-      # Forskel fra Dependabot: govulncheck rapporterer kun
-      # sårbarheder i funktioner, jeres kode faktisk kalder.
-      # Overvej at pinne til en fast version i stedet for @latest
+      # Tjek kendte sårbarheder i afhængigheder
       - name: Check dependencies for reachable vulnerabilities
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
@@ -138,7 +156,7 @@ jobs:
           # Giv Docker-imaget et navn og tag
           tags: maxi-knows:latest
 
-  
+
   # Job 3: Publicer Docker-imaget til GHCR
   publish-image:
 
@@ -188,10 +206,24 @@ jobs:
             ghcr.io/maxiknows/maxi-knows:sha-${{ github.sha }}
 
 
-##Smoke test job
+  ##Smoke test job
   smoke-test:
     needs: test-and-build
     runs-on: ubuntu-latest
+
+    # Midlertidig PostgreSQL-database til smoke-tests
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: maxiknows_test
+          POSTGRES_USER: maxiknows
+          POSTGRES_PASSWORD: testpassword
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U maxiknows -d maxiknows_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout repository
@@ -202,14 +234,27 @@ jobs:
       - name: Build image
         run: docker build -t maxi-knows:smoke .
 
+      # Opret databasestrukturen og indsæt testdata
       - name: Create test database
         run: |
-          mkdir -p /tmp/smoke-data
-          sqlite3 /tmp/smoke-data/whoknows.db < scripts/smoke-schema.sql
-          sudo chown -R 10001:10001 /tmp/smoke-data
+          docker exec -i ${{ job.services.postgres.id }} \
+            psql -U maxiknows -d maxiknows_test \
+            -v ON_ERROR_STOP=1 --single-transaction -f - \
+            < go/migrations/001_initial_schema.sql
 
+          docker exec -i ${{ job.services.postgres.id }} \
+            psql -U maxiknows -d maxiknows_test \
+            -v ON_ERROR_STOP=1 --single-transaction -f - \
+            < scripts/smoke-seed.sql
+
+      # Start applikationen på samme netværk som PostgreSQL
       - name: Start container
-        run: docker run -d --name app -p 8080:8080 -v /tmp/smoke-data:/app/data maxi-knows:smoke
+        run: |
+          docker run -d --name app \
+            --network ${{ job.services.postgres.network }} \
+            -p 8080:8080 \
+            -e DATABASE_URL="postgresql://maxiknows:testpassword@postgres:5432/maxiknows_test?sslmode=disable" \
+            maxi-knows:smoke
 
       - name: Wait for the app
         run: |

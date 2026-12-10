@@ -37,26 +37,28 @@ func PasswordResetGate(db *sql.DB, next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+
 		if err != nil {
 			http.Error(w, "Session error", http.StatusBadRequest)
 			return
 		}
 
-		// Read the password change status from SQLite.
+		// Read the password change status from PostgreSQL.
 		var mustChangePassword bool
 
 		err = db.QueryRow(`
 			SELECT u.must_change_password
 			FROM sessions s
 			JOIN users u ON s.user_id = u.id
-			WHERE s.token_hash = ?
-			  AND s.expires_at > ?
+			WHERE s.token_hash = $1
+			  AND s.expires_at > $2
 		`, auth.HashSessionToken(cookie.Value), time.Now().Unix()).Scan(&mustChangePassword)
 
 		if errors.Is(err, sql.ErrNoRows) {
 			next.ServeHTTP(w, r)
 			return
 		}
+
 		if err != nil {
 			http.Error(w, "Database error", http.StatusInternalServerError)
 			return

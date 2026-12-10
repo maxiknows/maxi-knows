@@ -7,10 +7,10 @@ import "database/sql"
 func CompleteRequiredPasswordChange(db *sql.DB, userID int, newPasswordHash string) (bool, error) {
 	result, err := db.Exec(`
 		UPDATE users
-		SET password = ?,
-		    must_change_password = 0
-		WHERE id = ?
-		  AND must_change_password = 1
+		SET password = $1,
+		    must_change_password = FALSE
+		WHERE id = $2
+		  AND must_change_password = TRUE
 	`, newPasswordHash, userID)
 
 	if err != nil {
