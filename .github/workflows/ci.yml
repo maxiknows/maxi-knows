@@ -77,12 +77,11 @@ jobs:
       # Læser automatisk .golangci.yml fra repoets rod
       # (inkl. new-from-rev-ratchet så ældre kode ikke blokerer)
       - name: Lint with golangci-lint
-        uses: golangci/golangci-lint-action@v6
+        uses: golangci/golangci-lint-action@db9de0fc1a667e1a49d2291a1a042dff081d78f6 # v9
         with:
-          version: latest
-          # Ved PRs: sammenlign kun mod PR'ens base,
-          # så ratchet følger den forgrenede kode
-          args: --new-from-rev=${{ github.event.pull_request.base.sha }}
+          version: v2.14.0
+          working-directory: go
+          args: --config ../.github/linters/.golangci.yml ${{ github.event_name == 'pull_request' && format('--new-from-rev={0}', github.event.pull_request.base.sha) || '' }}
 
       # NY TRIN: Tjek kendte sårbarheder i afhængigheder.
       # Forskel fra Dependabot: govulncheck rapporterer kun
@@ -134,9 +133,21 @@ jobs:
 
           # Byg kun imaget, upload det ikke endnu
           push: false
+          load: true
 
           # Giv Docker-imaget et navn og tag
           tags: maxi-knows:latest
+
+      # Scan Docker-image for sårbarheder
+      - name: Scan image with Docker Scout
+        uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
+        continue-on-error: true
+        with:
+          command: cves
+          image: local://maxi-knows:latest
+          dockerhub-user: ${{ secrets.DOCKER_HUB_USER }}
+          dockerhub-password: ${{ secrets.DOCKER_HUB_PAT }}
+          exit-code: false
 
   
   # Job 3: Publicer Docker-imaget til GHCR
@@ -227,3 +238,4 @@ jobs:
       - name: Container logs (on failure)
         if: failure()
         run: docker logs app
+        
