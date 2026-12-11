@@ -19,3 +19,9 @@ CREATE TABLE sessions (
     user_id BIGINT NOT NULL REFERENCES users(id),
     expires_at BIGINT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS search_log (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    query      TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

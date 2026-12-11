@@ -3,9 +3,11 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
+	"log"
 	"net/http"
 
 	"maxi-knows/internal/monitoring"
+	"maxi-knows/internal/storage"
 )
 
 func SearchAPIHandler(db *sql.DB) http.HandlerFunc {
@@ -65,6 +67,13 @@ func SearchAPIHandler(db *sql.DB) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"data": results,
 		})
+
+		if q != "" {
+			if err := storage.LogSearch(db, q); err != nil {
+				log.Println("search log:", err) // don't fail the search over this
+			}
+		}
+
 	}
 }
 
