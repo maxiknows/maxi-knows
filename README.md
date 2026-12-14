@@ -28,7 +28,7 @@ The original Python application contained intentionally outdated or problematic 
 
 | Area | Technologies |
 | --- | --- |
-| Application | Go 1.27.4, `net/http`, `html/template`, HTML, CSS, JavaScript |
+| Application | Go 1.27.5, `net/http`, `html/template`, HTML, CSS, JavaScript |
 | Database | PostgreSQL 18, `database/sql`, pgx, raw SQL |
 | Infrastructure | Azure VM, AlmaLinux, Docker, Docker Compose, Nginx |
 | Security | bcrypt, SSH keys, HTTPS (Let's Encrypt), firewalld, Fail2ban |
