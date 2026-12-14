@@ -2,166 +2,137 @@
 
 ## Purpose
 
-We use Playwright to automate end-to-end (E2E) testing of the Maxi Knows application.
+MaxiKnows uses Playwright to test selected user flows in a real browser. These end-to-end (E2E) tests exercise the server-rendered frontend, Go backend and PostgreSQL database together, complementing the existing integration and smoke tests.
 
-E2E testing checks complete user flows from the user's perspective, rather than testing individual functions in isolation.
+## Test structure
 
-Playwright interacts with the application through a real browser. This allows us to test whether the frontend, Go backend and SQLite database work together as expected.
+The tests are written in JavaScript using `@playwright/test` and are maintained separately from the Go application in [`go/tests/e2e/`](../go/tests/e2e/).
 
-The tests help us detect regressions when changes are introduced and provide additional confidence before merging pull requests.
+The [Playwright configuration](../go/tests/e2e/playwright.config.js) defines Chromium as the only browser project, locates tests in `./tests` and uses `http://localhost:8080` as the base URL. It does not start the application automatically.
 
-## Test Structure
+## Implemented tests
 
-Playwright is installed separately from the Go application.
+| Test file | Coverage |
+| --- | --- |
+| [homepage.spec.js](../go/tests/e2e/tests/homepage.spec.js) | Opens the homepage and verifies its title and the visibility of the search input and button. |
+| [search.spec.js](../go/tests/e2e/tests/search.spec.js) | Searches for `JavaScript` and verifies that the URL contains the query and that the input retains its value. |
+| [auth.spec.js](../go/tests/e2e/tests/auth.spec.js) | Registers a test user with a timestamp-based username, verifies redirection to the login page, logs in, checks that the username appears in the navigation, logs out and verifies that the login link is visible again. |
 
-```text
-go/tests/e2e/
-├── package.json
-├── package-lock.json
-├── playwright.config.js
-└── tests/
-    ├── homepage.spec.js
-    ├── search.spec.js
-    └── auth.spec.js
-```
+The search test verifies the browser interaction, not the correctness of returned search results. The authentication test verifies the visible login and logout behaviour, but does not directly inspect stored password hashes or session records.
 
-The tests are written in JavaScript using `@playwright/test`.
+## Test environment
 
-We currently use Chromium as our test browser.
+The E2E tests use a separate PostgreSQL 18 database rather than production data. The previous SQLite test setup was replaced as part of the [PostgreSQL migration](postgresql-migration.md).
 
-## Implemented Tests
+The test database is initialized using:
 
-### Homepage – `homepage.spec.js`
+- [`go/migrations/001_initial_schema.sql`](../go/migrations/001_initial_schema.sql): creates the `users`, `pages` and `sessions` tables.
+- [`scripts/smoke-seed.sql`](../scripts/smoke-seed.sql): inserts a sample page for testing.
 
-Checks that:
+The Go application connects to the database through the `DATABASE_URL` environment variable. The authentication test creates database records, so it must not be run against the production database.
 
-- The homepage loads successfully.
-- The page title is correct.
-- The search input is visible.
-- The search button is visible.
+## Historical SQLite test environment
 
-### Search – `search.spec.js`
+Before the PostgreSQL migration, the E2E tests ran against a separate SQLite database. This section documents the former setup for historical reference; it is not a guide to running the current application.
 
-Simulates a user searching for a query.
+- The local test database was located at `go/tests/e2e/test.db` and was documented as excluded from Git.
+- The database schema was initialized using the former `scripts/smoke-schema.sql` script.
+- The application selected the test database using the `DB_PATH` environment variable. The previous local instructions set `DB_PATH` to `tests/e2e/test.db` when starting the application from the `go/` directory.
+- The original GitHub Actions workflow created a temporary SQLite database, started the application against it and ran the Chromium tests. This isolated test records from production data.
 
-Checks that:
+The development logs record a concurrency issue when two Playwright workers attempted to write to SQLite at the same time. SQLite allows only one writer at a time. The recorded fix added `busy_timeout(5000)` and `journal_mode(WAL)` pragmas to the SQLite connection in `main.go`. The busy timeout allowed a write to wait for a lock, while Write-Ahead Logging (WAL) improved reader/writer concurrency without enabling multiple simultaneous writers. The same historical fix also called `db.SetMaxOpenConns(1)` in `main.go`, limiting the Go `database/sql` connection pool to one open database connection. This serialized database access through that pool. The logs describe these changes as a fix; no separate concurrency test results are documented here.
 
-- A search query can be entered.
-- The search button can be clicked.
-- The URL updates with the query.
-- The search input retains the entered value.
+The PostgreSQL migration replaced the SQLite connection and file-based test database with a PostgreSQL service, `DATABASE_URL`, the current SQL schema and seed scripts. The former SQLite settings are no longer used by the current Go application or E2E workflow.
 
-This test verifies the search interaction but does not currently assert that matching database results are returned.
+## Running tests locally
 
-### Authentication – `auth.spec.js`
+Prerequisites: Go (version specified in [`go/go.mod`](../go/go.mod)), Node.js and npm, PostgreSQL 18, and access to a dedicated local test database. The CI workflow uses Node.js 22.
 
-Tests a complete authentication flow:
+Create an empty test database and configure `DATABASE_URL` in the local shell to point to it, using a local test account with permission to initialize the schema and run the application. Do not use production credentials or a database containing real user data.
 
-1. Register a new user with a unique username.
-2. Verify redirection to the login page.
-3. Log in with the new credentials.
-4. Verify that the username is displayed in the navigation.
-5. Log out.
-6. Verify that the login link is visible again.
-
-This test involves the browser, Go authentication handlers, session handling and SQLite database.
-
-## Test Environment
-
-Playwright is configured to test the Go application at:
-
-`http://localhost:8080`
-
-Authentication tests create users in the database. To avoid modifying production data, we use a separate SQLite test database.
-
-The database schema is initialized using the existing `scripts/smoke-schema.sql` file.
-
-To start the Go application with the local test database, run from the `go/` directory:
+With the PostgreSQL client `psql` installed, run the following from the repository root in PowerShell. These initialization commands are intended for an empty test database and should not be repeated against an already initialized database.
 
 ```powershell
-$env:DB_PATH = "tests/e2e/test.db"
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 --single-transaction -f go/migrations/001_initial_schema.sql
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 --single-transaction -f scripts/smoke-seed.sql
+```
+
+Check that both commands succeed before starting the application in the same terminal:
+
+```powershell
+cd go
 go run ./cmd/maxi-knows
 ```
 
-The test database is excluded from Git.
-
-## Running Tests Locally
-
-From `go/tests/e2e/`, install dependencies:
+Leave the application running. In another terminal, navigate from the repository root to the E2E directory and install the dependencies and browser:
 
 ```bash
-npm ci
+cd go/tests/e2e
+npm ci --ignore-scripts
 npx playwright install chromium
 ```
 
-Run all tests:
+Run the tests:
 
 ```bash
 npx playwright test --project=chromium
 ```
 
-To see the browser during execution:
+Optional modes:
 
 ```bash
 npx playwright test --headed --project=chromium
-```
-
-To use Playwright's interactive test interface:
-
-```bash
 npx playwright test --ui
 ```
 
-The Go application must be running before executing the tests.
+Local test records remain in the test database unless it is cleaned up separately. The production VM is not required for local testing.
 
 ## GitHub Actions
 
-A separate workflow has been added:
-
-`.github/workflows/playwright.yml`
-
-It is configured to run on pull requests targeting `main` and pushes to `main`.
+The [Playwright E2E workflow](../.github/workflows/playwright.yml) runs on pull requests targeting `main` and pushes to `main`.
 
 The workflow:
 
-1. Checks out the repository.
-2. Installs Go and Node.js.
-3. Installs Playwright dependencies and Chromium.
-4. Creates a temporary SQLite database.
-5. Starts the Go application using the temporary database.
-6. Runs the Playwright E2E tests.
-7. Uploads the Playwright HTML report as an artifact.
+1. Starts a temporary PostgreSQL 18 service with a database health check.
+2. Checks out the repository and installs Go and Node.js.
+3. Installs npm dependencies and Chromium, including its system dependencies.
+4. Initializes the test database using the version-controlled schema and seed scripts.
+5. Starts the Go application directly on the runner using the test database.
+6. Waits for the `/about` endpoint to respond successfully before running the tests.
+7. Runs the Chromium test suite and attempts to upload the Playwright report as an artifact with a retention period of seven days.
+8. Prints the Go application logs if the job fails.
 
-The workflow uses an isolated database on the GitHub Actions runner. It does not modify the production database.
+The test database is temporary and isolated from production. The workflow does not connect to the Azure VM.
 
-## Security Considerations
+### Security and reproducibility
 
-SonarQube identified security concerns related to npm lifecycle scripts and the use of `npx` in the workflow.
+Following security findings during the project, the workflow uses `npm ci --ignore-scripts` to prevent dependency lifecycle scripts from running during installation. It also invokes the locally installed Playwright executable instead of using `npx` in CI. The workflow expects `go/tests/e2e/package-lock.json` for dependency installation and caching.
 
-We updated the workflow to use:
+### Relationship to CI/CD
 
-- `npm ci --ignore-scripts` to prevent npm dependency lifecycle scripts from running during installation.
-- The locally installed Playwright executable instead of `npx` in the GitHub Actions commands.
+Playwright runs as a separate workflow from [Go CI](../.github/workflows/ci.yml). The image publication job does not depend on the Playwright workflow, and [Go CD](../.github/workflows/deployment.yml) is triggered by successful Go CI runs following pushes to `main`.
 
-The project also uses `package-lock.json` to lock dependency versions.
+Consequently, a failed E2E workflow does not directly prevent image publication or deployment. Whether it prevents a pull request from being merged depends on the configured GitHub rulesets and required status checks.
 
-## Current Results
+See [CI/CD](ci-cd.md) for the deployment pipeline and [Software quality](software-quality.md) for the quality tools.
 
-All three Playwright tests have passed locally using Chromium.
+## Verification status
 
-The GitHub Actions workflow has been added and the security-related installation commands have been updated. The final workflow result should be verified in the Pull Request checks.
+Project records report that all three tests passed locally under the earlier SQLite setup and that Playwright passed in GitHub Actions during the PostgreSQL migration. These are previously recorded results, not a new verification of the final repository revision.
 
-## Limitations and Future Improvements
+The workflow attempts to upload `playwright-report/`, but neither the checked-in Playwright configuration nor the test command explicitly enables the HTML reporter. The upload step also ignores missing files. An HTML report is therefore not guaranteed to be generated or uploaded by the current workflow.
 
-- Only Chromium is currently tested.
-- Tests cover selected user flows rather than every possible scenario.
-- The search test does not currently verify the returned search results.
-- Authentication tests create users in the test database, which is recreated for each GitHub Actions run.
-- Additional tests could cover invalid input, duplicate registrations, incorrect passwords and session expiration.
-- Tests could later be extended to other browsers.
-- Automated E2E testing complements unit tests, integration tests and the existing smoke tests rather than replacing them.
+## Limitations and future improvements
+
+- Only Chromium and three selected user flows are covered.
+- The search test does not assert returned results. The current seed page does not contain `JavaScript`, so the test can pass without finding a matching page.
+- Invalid credentials, duplicate registrations, forced password changes and session expiration are not covered by the current E2E suite.
+- The tests run against a local HTTP application rather than the production HTTPS, Nginx and Docker Compose setup.
+- Future improvements could include result assertions using matching test data, additional authentication scenarios, other browsers, explicit HTML report generation and making E2E success a prerequisite for image publication.
+
+These improvements are not part of the implemented test suite.
 
 ## References
 
 - [Playwright documentation](https://playwright.dev/docs/intro)
-- [Anders' E2E testing example](https://github.com/who-knows-inc/whoknows_variations/tree/end-to-end_testing)
+- [Course E2E testing example](https://github.com/who-knows-inc/whoknows_variations/tree/end-to-end_testing)
