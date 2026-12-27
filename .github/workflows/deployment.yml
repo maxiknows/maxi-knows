@@ -122,7 +122,9 @@ jobs:
                cat > .env.grafana &&
                sudo -n docker compose --env-file .env.grafana --env-file .env.production config --quiet &&
                sudo -n docker compose --env-file .env.grafana --env-file .env.production pull &&
-               sudo -n docker compose --env-file .env.grafana --env-file .env.production up -d'
+               sudo -n docker compose --env-file .env.grafana --env-file .env.production up -d &&
+               sudo -n docker compose --env-file .env.grafana --env-file .env.production exec -T nginx nginx -t &&
+               sudo -n docker compose --env-file .env.grafana --env-file .env.production exec -T nginx nginx -s reload'
 
       # Test the deployed application through HTTPS
       - name: Smoke test on the VM
