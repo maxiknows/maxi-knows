@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"maxi-knows/internal/geo"
+	"maxi-knows/internal/monitoring"
 )
 
 func RegisterRoutes(db *sql.DB, geoSvc *geo.Service) {
@@ -13,6 +14,10 @@ func RegisterRoutes(db *sql.DB, geoSvc *geo.Service) {
 	http.HandleFunc("GET /register", PageHandler(db, "register.html"))
 	http.HandleFunc("GET /login", PageHandler(db, "login.html"))
 	http.HandleFunc("GET /about", PageHandler(db, "about.html"))
+
+	// Password change page for security breaches
+	http.HandleFunc("GET /change-password", PageHandler(db, "change-password.html"))
+	http.HandleFunc("POST /api/change-password", ChangePasswordHandler(db))
 
 	// Static files
 	http.Handle(
@@ -31,4 +36,8 @@ func RegisterRoutes(db *sql.DB, geoSvc *geo.Service) {
 	// Geolocation API
 	http.HandleFunc("GET /api/weather", WeatherHandler(geoSvc))
 	http.HandleFunc("GET /api/location", LocationHandler(geoSvc))
+
+	// Monitoring endpoint
+	http.HandleFunc("GET /metrics", monitoring.MetricsHandler(db))
+
 }

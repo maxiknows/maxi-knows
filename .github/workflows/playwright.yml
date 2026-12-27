@@ -1,4 +1,3 @@
-
 name: Playwright E2E Tests
 
 # Run tests on pull requests and pushes to main
@@ -14,6 +13,25 @@ permissions:
 jobs:
   playwright:
     runs-on: ubuntu-latest
+
+    # Temporary PostgreSQL database for E2E tests
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: maxiknows_test
+          POSTGRES_USER: maxiknows
+          POSTGRES_PASSWORD: testpassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U maxiknows -d maxiknows_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: "postgresql://maxiknows:testpassword@localhost:5432/maxiknows_test?sslmode=disable"
 
     steps:
       # Get repository code
@@ -45,29 +63,23 @@ jobs:
         working-directory: go/tests/e2e
         run: ./node_modules/.bin/playwright install --with-deps chromium
 
-      # Create a temporary SQLite database
+      # Initialize PostgreSQL database and insert test data
       - name: Create test database
         run: |
-          python3 - <<'PY'
-          import os
-          import sqlite3
-          from pathlib import Path
+          docker exec -i ${{ job.services.postgres.id }} \
+            psql -U maxiknows -d maxiknows_test \
+            -v ON_ERROR_STOP=1 --single-transaction -f - \
+            < go/migrations/001_initial_schema.sql
 
-          schema = Path("scripts/smoke-schema.sql").read_text()
-          db_path = Path(os.environ["RUNNER_TEMP"]) / "playwright-test.db"
-
-          with sqlite3.connect(db_path) as db:
-              db.executescript(schema)
-
-          print(f"Test database created: {db_path}")
-          PY
+          docker exec -i ${{ job.services.postgres.id }} \
+            psql -U maxiknows -d maxiknows_test \
+            -v ON_ERROR_STOP=1 --single-transaction -f - \
+            < scripts/smoke-seed.sql
 
       # Start the Go application using the test database
       - name: Start Go application
         working-directory: go
         run: |
-          export DB_PATH="$RUNNER_TEMP/playwright-test.db"
-
           go run ./cmd/maxi-knows > "$RUNNER_TEMP/maxi-knows.log" 2>&1 &
 
           for i in {1..60}; do
