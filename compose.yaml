@@ -61,7 +61,7 @@ services:
       - crawler
     command: ["./crawler", "-log", "/dev/stdin", "-max-terms", "3", "-import"]
     environment:
-      IMPORT_DATABASE_URL: ${DATABASE_URL:?Set database URL}
+      IMPORT_DATABASE_URL: ${CRAWLER_DATABASE_URL:-}
     depends_on:
       db:
         condition: service_healthy
