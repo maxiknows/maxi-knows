@@ -12,10 +12,13 @@ func processSearchTerms(
 	databaseURL string,
 	maxTerms int,
 ) error {
+	const maxAttempts = 10
+
 	processed := 0
+	importedCount := 0
 
 	for _, term := range terms {
-		if processed >= maxTerms {
+		if processed >= maxAttempts || importedCount >= maxTerms {
 			break
 		}
 
@@ -37,7 +40,7 @@ func processSearchTerms(
 
 		articleURL, err := findWikipediaArticle(term.Query, term.Language)
 		if errors.Is(err, errNoArticle) {
-			fmt.Println("No Wikipedia article found")
+			fmt.Println("No Wikipedia article found:", term.Query)
 			continue
 		}
 		if err != nil {
@@ -46,7 +49,7 @@ func processSearchTerms(
 
 		article, err := scrapeArticle(articleURL, term.Language)
 		if errors.Is(err, errNoArticle) {
-			fmt.Println("No usable article content")
+			fmt.Println("No usable article content:", term.Query)
 			continue
 		}
 		if err != nil {
@@ -66,6 +69,7 @@ func processSearchTerms(
 		}
 
 		if imported {
+			importedCount++
 			fmt.Println("Imported:", article.Title)
 		} else {
 			fmt.Println("Already exists:", article.Title)
@@ -75,5 +79,6 @@ func processSearchTerms(
 	}
 
 	fmt.Println("Processed topics:", processed)
+	fmt.Println("Imported articles:", importedCount)
 	return nil
 }
