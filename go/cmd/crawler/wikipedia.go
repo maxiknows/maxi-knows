@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,6 +13,8 @@ import (
 )
 
 const userAgent = "MaxiKnowsStudyBot/1.0 (https://github.com/maxiknows/maxi-knows)"
+
+var errNoArticle = errors.New("no usable Wikipedia article found")
 
 type Article struct {
 	Title    string
@@ -73,7 +76,7 @@ func findWikipediaArticle(query, language string) (string, error) {
 	}
 
 	if len(urls) == 0 {
-		return "", fmt.Errorf("no Wikipedia article found")
+		return "", errNoArticle
 	}
 
 	return urls[0], nil
@@ -117,7 +120,7 @@ func scrapeArticle(articleURL, language string) (Article, error) {
 	}
 
 	if article.Title == "" || article.Content == "" {
-		return article, fmt.Errorf("article content not found")
+		return article, errNoArticle
 	}
 
 	return article, nil

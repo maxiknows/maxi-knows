@@ -55,6 +55,20 @@ services:
       - grafana_data:/var/lib/grafana
     restart: unless-stopped
 
+  crawler:
+    image: ghcr.io/maxiknows/maxi-knows:latest
+    profiles:
+      - crawler
+    command: ["./crawler", "-log", "/dev/stdin", "-max-terms", "3", "-import"]
+    environment:
+      IMPORT_DATABASE_URL: ${DATABASE_URL:?Set database URL}
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 256m
+    cpus: 0.5
+    restart: "no"
+
 volumes:
   postgres_data:
   prometheus_data:

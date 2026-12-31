@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -32,12 +33,22 @@ func processSearchTerms(
 
 		processed++
 
+		time.Sleep(2 * time.Second)
+
 		articleURL, err := findWikipediaArticle(term.Query, term.Language)
+		if errors.Is(err, errNoArticle) {
+			fmt.Println("No Wikipedia article found")
+			continue
+		}
 		if err != nil {
 			return err
 		}
 
 		article, err := scrapeArticle(articleURL, term.Language)
+		if errors.Is(err, errNoArticle) {
+			fmt.Println("No usable article content")
+			continue
+		}
 		if err != nil {
 			return err
 		}
