@@ -8,36 +8,52 @@ The repository is a monorepo containing the Go application, the original Python 
 
 ## Production infrastructure
 
-The production setup uses a single Azure VM running AlmaLinux 9.8. The [production Compose configuration](../compose.yaml) defines five services that communicate over the default Compose network.
+The production setup uses a single Azure VM running AlmaLinux 9.8.
+The [production Compose configuration](../compose.yaml) defines five long-running services and a scheduled crawler service.
+The services communicate over the default Compose network.
 
 ```mermaid
 flowchart TD
     Browser[Web browser]
     Weather[Open-Meteo]
     Location[Nominatim]
+    Wiki[Wikipedia]
+
     subgraph VM[Azure VM - AlmaLinux]
+        Cron[Cron job]
+        Script[run-crawler.sh]
+
         subgraph Compose[Docker Compose network]
             Nginx[Nginx]
             App[Go application]
             DB[(PostgreSQL 18)]
             Prom[Prometheus]
             Graf[Grafana]
+            Crawler[Crawler and scraper]
             DBVol[(postgres_data)]
             PromVol[(prometheus_data)]
             GrafVol[(grafana_data)]
+
             Nginx -->|HTTP 8080| App
             Nginx -->|HTTP 3000| Graf
             App -->|SQL 5432| DB
             Prom -->|Scrape /metrics| App
             Graf -.->|Prometheus data source| Prom
+            Crawler -->|SQL 5432| DB
             DB --- DBVol
             Prom --- PromVol
             Graf --- GrafVol
         end
+
+        Cron -->|Every 30 minutes| Script
+        App -->|Docker search logs| Script
+        Script -->|Start container and pipe logs| Crawler
     end
+
     Browser -->|HTTP 80 / HTTPS 443| Nginx
     App -->|HTTPS| Weather
     App -->|HTTPS| Location
+    Crawler -->|HTTPS API and article requests| Wiki
 ```
 
 The arrows show request or query direction. The dashed connection shows the intended Grafana data source connection; the dashboard is supplied in the repository, but its active data source configuration on the VM is not independently verified.
@@ -49,10 +65,13 @@ The arrows show request or query direction. The dashed connection shows the inte
 | `db` | PostgreSQL 18 database | 5432 (internal) |
 | `prometheus` | Metrics collection and storage | 9090 (internal) |
 | `grafana` | Monitoring dashboards | 3000 (internal) |
+| `crawler` | Scheduled web crawling, scraping and content enrichment | No published port |
 
 Only Nginx publishes container ports to the host. Nginx forwards application requests to `maxi-knows:8080` and requests under `/grafana/` to `grafana:3000`. HTTP requests on port 80 are redirected to HTTPS. The exact `/metrics` path is blocked at Nginx, while Prometheus can access it directly through the Compose network.
 
-All five services have the `unless-stopped` restart policy. The application depends on the PostgreSQL health check and verifies its database connection before starting the HTTP server. The Compose network is not configured as an isolated, internet-disabled network; the application needs outbound access to external APIs.
+The five long-running services have the `unless-stopped` restart policy. The crawler uses the `no` restart policy
+and runs as a temporary container triggered by a cron job.
+The application depends on the PostgreSQL health check and verifies its database connection before starting the HTTP server. The Compose network is not configured as an isolated, internet-disabled network; the application needs outbound access to external APIs.
 
 ### Persistent storage
 
@@ -71,17 +90,20 @@ The [application entry point](../go/cmd/maxi-knows/main.go) opens the PostgreSQL
 | Directory | Responsibility |
 | --- | --- |
 | `go/cmd/maxi-knows/` | Application entry point and server setup |
+| `go/cmd/crawler/` | Search log analysis, Wikipedia article discovery, scraping and database import |
 | `go/internal/handlers/` | Routes, HTTP handlers, HTML rendering and API responses |
 | `go/internal/storage/` | SQL queries and database access |
 | `go/internal/auth/` | Password hashing and session token handling |
 | `go/internal/geo/` | External API clients, coordinate processing and caching |
-| `go/internal/monitoring/` | Prometheus metrics and HTTP monitoring middleware |
+| `go/internal/monitoring/` | Prometheus metrics, HTTP monitoring middleware and structured search logging |
 | `go/templates/` | Server-rendered HTML templates |
 | `go/static/` | Static assets |
 | `go/migrations/` | Version-controlled PostgreSQL schema |
 | `go/tests/e2e/` | Playwright browser tests |
 
-The [Dockerfile](../Dockerfile) uses a multi-stage build. The builder compiles the Go application; the runtime image uses Debian Bookworm Slim and includes the executable, templates, static assets and CA certificates for outgoing HTTPS requests. The application runs as a non-root user.
+The [Dockerfile](../Dockerfile) uses a multi-stage build. The builder compiles both the Go application and the crawler.
+The runtime image uses Debian Bookworm Slim and includes both executables, templates, static assets and CA certificates for outgoing HTTPS requests. Both executables run as a
+non-root user.
 
 ## Database model
 
@@ -153,3 +175,5 @@ This document describes the configured architecture, not a live availability or 
 - [Backup and restore](backup-and-restore.md)
 - [Monitoring](monitoring.md)
 - [CI/CD](ci-cd.md)
+- [Logging](logging.md)
+- [Crawling and scraping](crawling-and-scraping.md)
