@@ -9,8 +9,8 @@ import (
 
 var searchLogger = slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
-// LogZeroResultSearch logs searches that return no results
-func LogZeroResultSearch(query, source, language string) {
+// LogSearch logs search queries and their result counts.
+func LogSearch(query, source, language string, results int) {
 	query = strings.TrimSpace(query)
 
 	if query == "" || utf8.RuneCountInString(query) > 200 {
@@ -21,6 +21,6 @@ func LogZeroResultSearch(query, source, language string) {
 		"query", query,
 		"source", source,
 		"language", language,
-		"results", 0,
+		"results", results,
 	)
 }

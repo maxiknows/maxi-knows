@@ -60,8 +60,9 @@ func SearchAPIHandler(db *sql.DB) http.HandlerFunc {
 
 		if len(results) == 0 {
 			monitoring.SearchZeroResults.WithLabelValues("api").Inc()
-			monitoring.LogZeroResultSearch(q, "api", language)
 		}
+
+		monitoring.LogSearch(q, "api", language, len(results))
 
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"data": results,

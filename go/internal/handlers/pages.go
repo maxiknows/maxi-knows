@@ -75,8 +75,9 @@ func SearchPageHandler(db *sql.DB) http.HandlerFunc {
 
 			if len(pages) == 0 {
 				monitoring.SearchZeroResults.WithLabelValues("web").Inc()
-				monitoring.LogZeroResultSearch(query, "web", "en")
 			}
+
+			monitoring.LogSearch(query, "web", "en", len(pages))
 
 			for _, page := range pages {
 				description := []rune(page.Content)

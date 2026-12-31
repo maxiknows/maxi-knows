@@ -80,7 +80,7 @@ func main() {
 	topic := flag.String("topic", "", "Topic to search on Wikipedia")
 	language := flag.String("language", "en", "Article language")
 	importPage := flag.Bool("import", false, "Import article into database")
-	maxTerms := flag.Int("max-terms", 3, "Maximum missing topics per batch")
+	maxTerms := flag.Int("max-terms", 3, "Maximum articles to import per batch (up to 10 attempts)")
 
 	flag.Parse()
 
