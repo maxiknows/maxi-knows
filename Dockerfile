@@ -20,7 +20,7 @@ COPY go/internal ./internal
 #Compile the application = build and make the executable:
 RUN go build -o maxi-knows ./cmd/maxi-knows
 
-
+RUN go build -o crawler ./cmd/crawler
 
 
 #runtime:
@@ -40,18 +40,15 @@ RUN useradd --create-home --uid 10001 appuser
 #Copy the compiled executable from the builder stage:
 COPY --from=builder /app/maxi-knows ./maxi-knows
 
+COPY --from=builder /app/crawler ./crawler
+
 
 #Copy templates and static files needed:
 COPY go/templates ./templates
 COPY go/static ./static
 
-
-
 #Port:
 EXPOSE 8080
-
-
-
 
 
 

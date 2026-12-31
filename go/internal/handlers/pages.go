@@ -75,6 +75,7 @@ func SearchPageHandler(db *sql.DB) http.HandlerFunc {
 
 			if len(pages) == 0 {
 				monitoring.SearchZeroResults.WithLabelValues("web").Inc()
+				monitoring.LogZeroResultSearch(query, "web", "en")
 			}
 
 			for _, page := range pages {

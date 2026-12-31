@@ -80,7 +80,7 @@ jobs:
               -o StrictHostKeyChecking=yes \
               -i ~/.ssh/deploy_key \
               "$SSH_USER@$SSH_HOST" \
-              'mkdir -p /home/azureuser/maxi-knows/nginx /home/azureuser/maxi-knows/grafana'
+              'mkdir -p /home/azureuser/maxi-knows/nginx /home/azureuser/maxi-knows/grafana /home/azureuser/maxi-knows/scripts'
 
           scp -o BatchMode=yes \
               -o StrictHostKeyChecking=yes \
@@ -105,6 +105,12 @@ jobs:
               -i ~/.ssh/deploy_key \
               grafana/dashboard.json \
               "$SSH_USER@$SSH_HOST:/home/azureuser/maxi-knows/grafana/dashboard.json"
+
+          scp -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes \
+              -i ~/.ssh/deploy_key \
+              scripts/run-crawler.sh \
+              "$SSH_USER@$SSH_HOST:/home/azureuser/maxi-knows/scripts/run-crawler.sh"
 
       - name: Deploy to Azure VM
         env:
