@@ -15,6 +15,7 @@ maxi-knows/
 │   │   └── .golangci.yml
 │   ├── workflows/
 │   │   ├── ci.yml
+│   │   ├── container-security.yml
 │   │   ├── deployment.yml
 │   │   ├── lint.yml
 │   │   └── playwright.yml
@@ -26,9 +27,11 @@ maxi-knows/
 │   ├── backup-and-restore.md
 │   ├── choices-and-challenges.md
 │   ├── ci-cd.md
+│   ├── crawling-and-scraping.md
 │   ├── database-indexing.md
 │   ├── fail2ban.md
 │   ├── https-and-domain.md
+│   ├── logging.md
 │   ├── monitoring.md
 │   ├── playwright-e2e-testing.md
 │   ├── postgresql-migration.md
@@ -39,6 +42,11 @@ maxi-knows/
 │   └── system-architecture.md
 ├── go/
 │   ├── cmd/
+│   │   ├── crawler/
+│   │   │   ├── batch.go
+│   │   │   ├── database.go
+│   │   │   ├── main.go
+│   │   │   └── wikipedia.go
 │   │   └── maxi-knows/
 │   │       └── main.go
 │   ├── internal/
@@ -60,7 +68,8 @@ maxi-knows/
 │   │   │   └── routes.go
 │   │   ├── monitoring/
 │   │   │   ├── metrics.go
-│   │   │   └── middleware.go
+│   │   │   ├── middleware.go
+│   │   │   └── search_logging.go
 │   │   └── storage/
 │   │       ├── change_password.go
 │   │       ├── queries.go
@@ -112,6 +121,7 @@ maxi-knows/
 ├── scripts/
 │   ├── export-sqlite.py
 │   ├── import-sqlite.sql
+│   ├── run-crawler.sh
 │   ├── smoke-seed.sql
 │   └── smoke.sh
 ├── .dockerignore
@@ -133,37 +143,39 @@ The application module is [`go/go.mod`](../go/go.mod). The repository also conta
 | Directory | Responsibility |
 | --- | --- |
 | `go/cmd/maxi-knows/` | Application entry point: opens and verifies the PostgreSQL connection, registers routes and configures the HTTP server and middleware. |
+| `go/cmd/crawler/` | Separate executable for search log analysis, Wikipedia article discovery, scraping and PostgreSQL imports. |
 | `go/internal/auth/` | Password hashing and verification, session token generation and hashing, and logged-in user lookup. |
 | `go/internal/geo/` | External weather and location API clients, coordinate validation and in-memory caching. |
 | `go/internal/handlers/` | HTTP routing, HTML rendering, search and authentication endpoints, and the password-change gate. |
-| `go/internal/monitoring/` | Prometheus metrics, HTTP instrumentation and database-backed user metrics. |
+| `go/internal/monitoring/` | Prometheus metrics, HTTP instrumentation, database-backed user metrics and structured search logging. |
 | `go/internal/storage/` | SQL queries and database operations for users, sessions, password changes and search; also contains PostgreSQL integration tests. |
 | `go/migrations/` | Version-controlled PostgreSQL schema. |
 | `go/templates/` | Server-rendered HTML templates, including the shared layout. |
 | `go/static/` | Stylesheet served by the application. |
 | `go/tests/e2e/` | Playwright configuration, dependencies and browser tests. |
 
-The `cmd/` directory contains executable entry points. The `internal/` directory separates application responsibilities into packages and restricts their import to the enclosing Go project. The Dockerfile builds the executable from `go/cmd/maxi-knows` and copies the templates and static files into the runtime image.
+The `cmd/` directory contains executable entry points. The `internal/` directory separates application responsibilities into packages and restricts their import to the enclosing Go project. The Dockerfile builds both the application and crawler executables and copies them into the same runtime image along with templates and static files.
 
 ## Infrastructure and automation
 
 | Path | Responsibility |
 | --- | --- |
-| [`Dockerfile`](../Dockerfile) | Multi-stage build of the Go application and its runtime image. |
-| [`compose.yaml`](../compose.yaml) | Production configuration for the application, PostgreSQL, Nginx, Prometheus and Grafana. |
+| [`Dockerfile`](../Dockerfile) | Multi-stage build of the Go application and crawler executables. |
+| [`compose.yaml`](../compose.yaml) | Production configuration for the application, PostgreSQL, Nginx, Prometheus, Grafana and scheduled crawler. |
 | [`compose.postgres-dev.yaml`](../compose.postgres-dev.yaml) | Local development configuration for PostgreSQL and the application. |
 | [`nginx/nginx.conf`](../nginx/nginx.conf) | Reverse proxy and HTTPS configuration. |
 | [`prometheus.yml`](../prometheus.yml) | Prometheus scrape configuration. |
 | [`grafana/dashboard.json`](../grafana/dashboard.json) | Grafana dashboard definition. |
 | [`.env.example`](../.env.example) | Environment variable template with placeholder values, not production credentials. |
-| `.github/workflows/` | Go CI, deployment, linting and Playwright workflows. |
+| `.github/workflows/` | Go CI, deployment, linting, container security scanning and Playwright workflows. |
 | `.github/linters/` | Go lint configuration. |
 | `.github/PULL_REQUEST_TEMPLATE.md` and `.github/ISSUE_TEMPLATE/` | Templates for pull requests and issues. |
 | [`scripts/export-sqlite.py`](../scripts/export-sqlite.py) and [`scripts/import-sqlite.sql`](../scripts/import-sqlite.sql) | Retained utilities for the completed SQLite-to-PostgreSQL migration. |
 | [`scripts/smoke-seed.sql`](../scripts/smoke-seed.sql) | Test data for temporary PostgreSQL databases used by CI. |
 | [`scripts/smoke.sh`](../scripts/smoke.sh) | HTTP smoke tests used in CI and after deployment. |
+| [`scripts/run-crawler.sh`](../scripts/run-crawler.sh) | Collects application logs and executes the crawler as a temporary Docker container. |
 
-Host-level SSH, firewall and Fail2ban configuration is separate from the application repository and Docker Compose. The Azure VM has been shut down; the production configuration describes the deployed system before shutdown, not a currently running service.
+Host-level SSH, firewall and Fail2ban configuration is separate from the application repository and Docker Compose. The production configuration describes the deployed system. Service availability depends on the operational status of the Azure VM.
 
 ## Database and local files
 
@@ -188,3 +200,5 @@ The earlier structure also listed `.idea/` (local IDE configuration), `.venv/` (
 - [Fail2ban](fail2ban.md)
 - [Development guidelines](../DEVELOPMENT_GUIDELINES.md)
 - [Project README](../README.md)
+- [Logging](logging.md)
+- [Crawling and scraping](crawling-and-scraping.md)

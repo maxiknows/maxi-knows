@@ -3,7 +3,7 @@
 This document records the technical decisions, challenges, trade-offs and lessons from the Maxi Knows project, from the legacy Python application to the final Go and PostgreSQL implementation.
 
 - **Historical** describes an earlier implementation or an observation made during development, not the current configuration.
-- **Final implementation** describes the final repository configuration. The Azure VM has been shut down; this does not imply that the service is currently available.
+- **Final implementation** describes the final repository configuration. Service availability depends on the operational status of the Azure VM.
 - **Unconfirmed** identifies questions that the available project records do not resolve. Technical advantages are distinguished from documented reasons for decisions.
 
 Detailed instructions are maintained in the linked documentation. This document preserves the reasoning and experience behind the system rather than serving as a deployment guide.
@@ -181,11 +181,24 @@ Earlier notes reported little Go test coverage. The final repository includes st
 
 **Decision.** Hadolint was added to CI to analyze the Dockerfile. The final action is pinned to a commit SHA and has `failure-threshold: error`. The original trigger for adding the tool beyond the course context was not explicitly recorded. Lint findings should not be confused with a successful runtime test.
 
+### Container security scanning with Trivy
+
+**Decision.** Trivy was introduced to complement the
+existing source code and dependency security checks
+by scanning the Docker image for known vulnerabilities.
+
+**Trade-off.** The scan reports HIGH and CRITICAL
+vulnerabilities without blocking deployment. This
+provides security visibility but requires findings
+to be reviewed and addressed separately.
+
+See [CI/CD](ci-cd.md).
+
 ### Deployment workflow (CD)
 
 **Decision.** An SSH connectivity test was introduced before adding deployment logic. The final Go CD workflow is triggered by successful Go CI completion for a push to `main`; the repository does not define a manual `workflow_dispatch` trigger. It checks out trusted `main`, configures SSH using secrets and known hosts, checks the PostgreSQL readiness marker and environment file, transfers Compose, Nginx and monitoring configuration, pulls the images, starts the services and runs a production smoke test through HTTPS.
 
-The production smoke test omits `FULL=1` to avoid registering test users in production. The workflow uses `latest`, rather than deploying an immutable image reference tied to the triggering commit. There is no automatic rollback. The reasons for selecting SSH-based deployment over other methods were not recorded. Since the VM is shut down, the workflow definition does not imply a functioning deployment or that CD has been disabled in GitHub.
+The production smoke test omits `FULL=1` to avoid registering test users in production. The workflow uses `latest`, rather than deploying an immutable image reference tied to the triggering commit. There is no automatic rollback. The reasons for selecting SSH-based deployment over other methods were not recorded. The workflow definition alone does not establish current deployment status or service availability.
 
 ### Smoke testing
 
@@ -314,6 +327,24 @@ Prometheus and Grafana were added to observe application performance and user be
 
 Suggested improvements included daily metrics, the proportion of zero-result searches, and monitoring of host CPU, RAM, disk and Azure costs. These are distinct from the existing application metrics. See [Monitoring](monitoring.md).
 
+### Search logging, crawling and scraping
+
+**Challenge.** Monitoring revealed that many searches returned zero results despite the application being available and responsive.
+
+**Decision.** Structured search logging was introduced to identify frequently unsuccessful search terms.
+Wikipedia's OpenSearch API and Colly were used to discover and scrape relevant articles for the PostgreSQL database.
+
+The crawler runs separately from the main application as a temporary Docker container, triggered by a cron job.
+This avoids introducing external scraping requests directly into the application's HTTP request handling.
+
+**Trade-offs.** Batch limits, request delays, resource limits and file locking reduce the impact on production infrastructure and external services. However, the solution depends on Wikipedia availability and HTML structure.
+Search logging also introduces privacy considerations.
+
+**Lesson.** Monitoring should not only measure technical availability but also help identify opportunities to improve user value. Subsequent measurements are needed to determine whether the implementation reduces zero-result searches.
+
+See [Logging](logging.md) and
+[Crawling and scraping](crawling-and-scraping.md).
+
 ## 8. PostgreSQL migration and indexing
 
 ### Upgrade the database
@@ -346,7 +377,7 @@ The following points retain the unresolved questions from the earlier decision l
 | Infrastructure choices | Exact reasons for Azure, the region change, GHCR over another registry, Nginx over another proxy and SSH-based deployment remain undocumented. The inherited MIT license is present. |
 | Testing | Smoke tests and Playwright serve different test layers; original selection reasoning was incomplete. Playwright does not directly gate CD, and the final run results were not verified in this review. |
 | Maintenance | Template parsing and uneven logging remain improvement opportunities. Go storage integration tests now exist, superseding the earlier absence of Go tests; full coverage is not established. |
-| Shutdown | The VM has been shut down. The status of obsolete Azure inbound rules, other cloud resources, the CD workflow and domain auto-renewal needs separate verification. |
+| Infrastructure lifecycle | The status of obsolete Azure inbound rules, other cloud resources, the CD workflow and domain auto-renewal requires separate verification. |
 
 A single VM was used for all production services; there is no independent failover environment in the final Compose configuration. Immutable image references, automated rollback, automated schema coordination and recovery tests would improve reproducibility and resilience. If the deployment is resumed, certificate renewal and performance testing should also be revisited.
 

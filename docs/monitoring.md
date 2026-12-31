@@ -36,6 +36,17 @@ The Prometheus client also exposes standard Go runtime and process metrics, incl
 
 A valid session is not the same as a user actively browsing the site. Sessions may remain valid for up to 24 hours. Counters are held in application memory and reset when the application restarts; Prometheus can retain earlier samples in its volume.
 
+## Structured logging and automated content enrichment
+
+Prometheus metrics provide aggregated information about search requests and searches returning zero results.
+Structured search logging complements these metrics by recording individual search terms, their source, language and number of results.
+Based on these logs, an automated crawler identifies frequently unsuccessful search terms and attempts to enrich the searchable content with relevant Wikipedia articles.
+The crawler runs every 30 minutes on the Azure VM through a scheduled cron job.
+This establishes a feedback loop between monitoring, user behaviour and continuous improvement.
+The effectiveness of the solution can be evaluated through subsequent monitoring of zero-result search rates.
+
+See [Logging](logging.md) and [Crawling and scraping](crawling-and-scraping.md) for implementation details.
+
 ## Grafana
 
 Grafana is configured to be served through Nginx at `https://maxi-knows.dk/grafana/`. Its data is stored in the `grafana_data` volume. The administrator password is supplied through an environment variable, not stored in the dashboard or Compose file.
@@ -124,7 +135,9 @@ These were proposed improvements in Mandatory II. The final exported dashboard s
 - The CPU metric measures the application process, not all containers or the VM. No dedicated PostgreSQL or host exporter is configured in the Compose file.
 - The repository contains dashboard definitions, not historical measurement results. The historical observations above are based on Mandatory II; additional claims about traffic patterns, uptime or performance require collected metrics or screenshots.
 
-The VM is currently stopped. This document describes the last documented deployment configuration, not a live health assessment.
+This document describes the monitoring configuration.
+Service availability and current metric values depend
+on the operational status of the Azure VM.
 
 ## Related documentation
 
@@ -134,3 +147,5 @@ The VM is currently stopped. This document describes the last documented deploym
 - [Nginx configuration](../nginx/nginx.conf)
 - [CI/CD](ci-cd.md)
 - [HTTPS and domain](https-and-domain.md)
+- [Logging](logging.md)
+- [Crawling and scraping](crawling-and-scraping.md)
