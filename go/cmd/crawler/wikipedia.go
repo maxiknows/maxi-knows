@@ -56,7 +56,7 @@ func findWikipediaArticle(query, language string) (string, error) {
 	defer res.Body.Close()
 
 	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Wikipedia returned HTTP %d", res.StatusCode)
+		return "", fmt.Errorf("unexpected HTTP status from Wikipedia: %d", res.StatusCode)	
 	}
 
 	var result []json.RawMessage
