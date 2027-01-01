@@ -1,8 +1,10 @@
 package storage
 
 import (
+	"context"
 	"database/sql"
 	"log"
+	"time"
 )
 
 type Page struct {
@@ -82,14 +84,22 @@ func GetUserByUsernameQuery(db *sql.DB) (int, string, string, string, error) {
 }
 
 func SearchPagesQuery(db *sql.DB, searchTerm string, language string) ([]Page, error) {
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
 	query := `
 		SELECT title, url, language, content
 		FROM pages
 		WHERE language = $1
-		AND content ILIKE $2 ESCAPE ''
+		AND (
+			title ILIKE $2 ESCAPE ''
+			OR content ILIKE $2 ESCAPE ''
+		)
 	`
 
-	rows, err := db.Query(query, language, "%"+searchTerm+"%")
+	rows, err := db.QueryContext(ctx, query, language, "%"+searchTerm+"%")
+
 	if err != nil {
 		return nil, err
 	}
@@ -119,5 +129,62 @@ func SearchPagesQuery(db *sql.DB, searchTerm string, language string) ([]Page, e
 		return nil, err
 	}
 
+	// Use full-text search only when substring search finds no results.
+	if len(pages) == 0 {
+		return searchPagesFallback(ctx, db, searchTerm, language)
+	}
+
 	return pages, nil
+}
+
+func searchPagesFallback(ctx context.Context, db *sql.DB, searchTerm string, language string) ([]Page, error) {
+	query := `
+        WITH documents AS (
+            SELECT title, url, language, content,
+                setweight(to_tsvector('english', coalesce(title, '')), 'A') ||
+                setweight(to_tsvector('english', coalesce(content, '')), 'D') AS document
+            FROM pages
+            WHERE language = $1
+        ),
+        search AS (
+            SELECT plainto_tsquery('english', $2) AS terms
+        )
+        SELECT title, url, language, content
+        FROM documents, search
+        WHERE document @@ terms
+            OR to_tsvector('english', coalesce(title, ''))
+                @@ (replace(terms::text, ' & ', ' | ')::tsquery)
+        ORDER BY
+            (document @@ terms) DESC,
+            ts_rank(
+                document,
+                replace(terms::text, ' & ', ' | ')::tsquery
+            ) DESC,
+            title ASC
+    `
+
+	rows, err := db.QueryContext(ctx, query, language, searchTerm)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var pages []Page
+
+	for rows.Next() {
+		var page Page
+
+		if err := rows.Scan(
+			&page.Title,
+			&page.URL,
+			&page.Language,
+			&page.Content,
+		); err != nil {
+			return nil, err
+		}
+
+		pages = append(pages, page)
+	}
+
+	return pages, rows.Err()
 }

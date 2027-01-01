@@ -329,18 +329,37 @@ Suggested improvements included daily metrics, the proportion of zero-result sea
 
 ### Search logging, crawling and scraping
 
+### Search logging, crawling and scraping
+
 **Challenge.** Monitoring revealed that many searches returned zero results despite the application being available and responsive.
 
-**Decision.** Structured search logging was introduced to identify frequently unsuccessful search terms.
-Wikipedia's OpenSearch API and Colly were used to discover and scrape relevant articles for the PostgreSQL database.
+The initial crawler implementation did not sufficiently address the problem. Exact substring matching and limited article discovery made it difficult to handle more complex search queries.
+
+**Decision.** Structured search logging was introduced
+to identify frequently unsuccessful search terms.
+
+Wikipedia's OpenSearch API was subsequently replaced with the MediaWiki Search API to improve article discovery. Colly is used to extract article content for the PostgreSQL database.
+
+The application retains case-insensitive substring matching and adds PostgreSQL full-text search as a fallback, with greater weight assigned to article titles.
+
+The web search, API search and crawler share the same search logic to reduce duplication.
 
 The crawler runs separately from the main application as a temporary Docker container, triggered by a cron job.
 This avoids introducing external scraping requests directly into the application's HTTP request handling.
 
-**Trade-offs.** Batch limits, request delays, resource limits and file locking reduce the impact on production infrastructure and external services. However, the solution depends on Wikipedia availability and HTML structure.
-Search logging also introduces privacy considerations.
+**Trade-offs.** PostgreSQL full-text search allows us to improve search functionality without introducing a separate search engine or additional infrastructure.
 
-**Lesson.** Monitoring should not only measure technical availability but also help identify opportunities to improve user value. Subsequent measurements are needed to determine whether the implementation reduces zero-result searches.
+Partial matches may return less relevant results, and search performance may be affected as the dataset grows.
+
+Batch limits, request delays, resource limits, file locking and Retry-After handling reduce the impact on production infrastructure and external services.
+
+However, the solution depends on Wikipedia availability and HTML structure. Search logging also introduces privacy considerations.
+
+**Lesson.** Monitoring should not only measure technical availability but also help identify opportunities to improve user value.
+
+The initial implementation demonstrates how monitoring can guide further development through an iterative feedback loop.
+
+Subsequent measurements are needed to determine whether the improvements reduce zero-result searches while maintaining relevant results and acceptable response times.
 
 See [Logging](logging.md) and
 [Crawling and scraping](crawling-and-scraping.md).

@@ -36,7 +36,7 @@ func processSearchTerms(
 
 		processed++
 
-		time.Sleep(2 * time.Second)
+		time.Sleep(5 * time.Second)
 
 		articleURL, err := findWikipediaArticle(term.Query, term.Language)
 		if errors.Is(err, errNoArticle) {
@@ -56,9 +56,12 @@ func processSearchTerms(
 			return err
 		}
 
-		if !strings.Contains(
-			strings.ToLower(article.Content), term.Query,
-		) {
+		title := strings.ToLower(article.Title)
+		content := strings.ToLower(article.Content)
+
+		if !strings.Contains(title, term.Query) &&
+			!strings.Contains(content, term.Query) &&
+			!strings.Contains(term.Query, title) {
 			fmt.Println("No matching content:", term.Query)
 			continue
 		}
@@ -75,7 +78,7 @@ func processSearchTerms(
 			fmt.Println("Already exists:", article.Title)
 		}
 
-		time.Sleep(2 * time.Second)
+		time.Sleep(5 * time.Second)
 	}
 
 	fmt.Println("Processed topics:", processed)

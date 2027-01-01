@@ -10,7 +10,7 @@ The implementation establishes a feedback loop between monitoring, structured lo
 
 ## Implementation
 
-The crawler is implemented in Go as a separate executable using the Colly web scraping library and Wikipedia's OpenSearch API.
+The crawler is implemented in Go as a separate executable using the Colly web scraping library and Wikipedia's MediaWiki Search API.
 
 | File | Responsibility |
 | --- | --- |
@@ -26,11 +26,11 @@ The crawler is implemented in Go as a separate executable using the Colly web sc
 2. Identify searches that returned zero results.
 3. Normalise and group search terms by query and language.
 4. Sort search terms by frequency in descending order.
-5. Check whether the database already contains matching content.
-6. Find a relevant Wikipedia article using the OpenSearch API.
+5. Check whether the database already contains matching content using the application's shared search logic.
+6. Find an article candidate using the MediaWiki Search API.
 7. Extract the article title and text using Colly.
-8. Verify that the extracted content contains the search term.
-9. Insert the article into PostgreSQL.
+8. Check whether the search term occurs in the title or content, or whether the article title occurs in the search term.
+9. Insert the article into PostgreSQL if the relevance check passes.
 
 ### Log processing
 
@@ -43,9 +43,11 @@ Malformed JSON entries and unsupported languages are ignored.
 
 ### Crawling
 
-Wikipedia's OpenSearch API is used to discover article URLs based on unsuccessful search terms.
+Wikipedia's MediaWiki Search API is used to discover article candidates based on unsuccessful search terms.
 
 The crawler requests one article candidate per topic and restricts searches to the main article namespace.
+
+The API supports full-text search rather than relying on OpenSearch suggestions.
 
 This is targeted article discovery rather than recursive crawling of hyperlinks across multiple websites.
 
@@ -79,6 +81,26 @@ The crawler checks whether a search term already has matching content before att
 The insertion uses `ON CONFLICT DO NOTHING` to avoid inserting duplicate records when a database constraint is violated.
 
 Imported content includes source attribution, the original Wikipedia URL and a CC BY-SA 4.0 licence notice.
+
+## Search improvements
+
+The web search, API search and crawler use the same search function in `go/internal/storage/queries.go`.
+
+The search is performed in two stages:
+
+1. Case-insensitive substring matching using PostgreSQL
+   `ILIKE` against article titles and content.
+2. PostgreSQL full-text search as a fallback when the
+   initial search returns no results.
+
+The fallback uses English text normalisation, stemming and weighted ranking, giving article titles greater importance than article content.
+
+Documents matching all search terms are prioritised.
+Partial matches against article titles are also accepted.
+
+The shared search function reduces duplication and ensures that the crawler uses the same matching logic as the application.
+
+No additional database tables, indexes or external search services are required by this implementation.
 
 ## Docker integration
 
@@ -139,6 +161,10 @@ The execution script:
   limited to the last 10,000 log lines.
 - Pipes the logs into the crawler container through stdin.
 - Removes the temporary crawler container after execution.
+- Stores the requested retry timestamp in
+  `.crawler-retry-after` on the host.
+- Skips scheduled crawler executions while a cooldown
+  is active.
 
 The cron job appends standard output and standard error to `/home/azureuser/crawler.log`.
 
@@ -154,13 +180,19 @@ Several restrictions reduce the crawler's impact on external services and the pr
 | Maximum depth of 1 | Prevents recursive crawling |
 | Maximum requests of 1 per collector | Limits article fetching |
 | Parallelism of 1 | Prevents concurrent scraping by the collector |
-| Request delays | Reduces request frequency |
+| Request delays | Uses five-second delays to reduce request frequency |
+| Maxlag | Requests that Wikipedia reject API requests during excessive replication lag |
+| Retry-After | Stops the batch on handled overload or rate-limit errors and postpones subsequent executions |
 | HTTP timeouts | Prevents individual requests from waiting indefinitely |
 | Batch limit | Imports a maximum of 3 articles per scheduled execution |
 | Attempt limit | Processes up to 10 article discovery attempts per batch |
 | Duplicate prevention | Avoids inserting conflicting database records |
 | File locking | Prevents overlapping scheduled script executions |
 | Docker resource limits | Restricts CPU and memory consumption |
+
+The crawler handles Retry-After values expressed as seconds or HTTP dates. If no valid value is provided for a handled overload or rate-limit response, a default cooldown of one hour is used.
+
+The cooldown is persisted on the host so that it survives the removal of the temporary crawler container.
 
 ## Manual verification
 
@@ -201,6 +233,13 @@ On 31 December 2026, the deployed application returned HTTP 200 and the crawler 
 - Automated log retention and rotation have not been verified.
 - The effect on search quality and zero-result rates requires
   subsequent monitoring and evaluation.
+- The full-text search fallback currently uses English
+  text normalisation.
+- Partial title matches and the crawler's text-based
+  relevance check do not guarantee relevant results.
+- Full-text search is evaluated without a dedicated
+  full-text index, which may affect performance as
+  the dataset grows.
 
 ## Related documentation
 

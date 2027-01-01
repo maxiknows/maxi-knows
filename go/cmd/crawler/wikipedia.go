@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,18 +24,21 @@ type Article struct {
 	Content  string
 }
 
-// findWikipediaArticle uses Wikipedia's OpenSearch API.
+// findWikipediaArticle uses MediaWiki's Search API.
 func findWikipediaArticle(query, language string) (string, error) {
 	if language != "en" && language != "da" {
 		return "", fmt.Errorf("unsupported language")
 	}
 
 	params := url.Values{
-		"action":    {"opensearch"},
-		"format":    {"json"},
-		"namespace": {"0"},
-		"limit":     {"1"},
-		"search":    {query},
+		"action":      {"query"},
+		"list":        {"search"},
+		"format":      {"json"},
+		"srnamespace": {"0"},
+		"srlimit":     {"1"},
+		"srsearch":    {query},
+		"srprop":      {""},
+		"maxlag":      {"5"},
 	}
 
 	endpoint := "https://" + language +
@@ -55,31 +59,59 @@ func findWikipediaArticle(query, language string) (string, error) {
 	}
 	defer res.Body.Close()
 
-	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("unexpected HTTP status from Wikipedia: %d", res.StatusCode)
+	if res.StatusCode == http.StatusTooManyRequests ||
+		res.StatusCode == http.StatusServiceUnavailable {
+		reportRetryAfter(res.Header.Get("Retry-After"))
 	}
 
-	var result []json.RawMessage
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf(
+			"unexpected HTTP status from Wikipedia: %d",
+			res.StatusCode,
+		)
+	}
+
+	var result struct {
+		Query struct {
+			Search []struct {
+				Title string `json:"title"`
+			} `json:"search"`
+		} `json:"query"`
+
+		Error *struct {
+			Code string `json:"code"`
+			Info string `json:"info"`
+		} `json:"error"`
+	}
 
 	if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
 		return "", err
 	}
 
-	if len(result) < 4 {
-		return "", fmt.Errorf("unexpected Wikipedia response")
+	if result.Error != nil {
+		if result.Error.Code == "maxlag" ||
+			result.Error.Code == "ratelimited" ||
+			result.Error.Code == "cirrussearch-too-busy-error" {
+			reportRetryAfter(res.Header.Get("Retry-After"))
+		}
+
+		return "", fmt.Errorf(
+			"Wikipedia API error: %s",
+			result.Error.Code,
+		)
 	}
 
-	var urls []string
-
-	if err := json.Unmarshal(result[3], &urls); err != nil {
-		return "", err
-	}
-
-	if len(urls) == 0 {
+	if len(result.Query.Search) == 0 {
 		return "", errNoArticle
 	}
 
-	return urls[0], nil
+	title := strings.ReplaceAll(result.Query.Search[0].Title, " ", "_")
+
+	return fmt.Sprintf(
+		"https://%s.wikipedia.org/wiki/%s",
+		language,
+		url.PathEscape(title),
+	), nil
 }
 
 // scrapeArticle extracts text from one Wikipedia article.
@@ -99,10 +131,19 @@ func scrapeArticle(articleURL, language string) (Article, error) {
 	if err := c.Limit(&colly.LimitRule{
 		DomainGlob:  "*",
 		Parallelism: 1,
-		Delay:       2 * time.Second,
+		Delay:       5 * time.Second,
 	}); err != nil {
 		return article, err
 	}
+
+	c.OnError(func(r *colly.Response, err error) {
+		if r != nil && r.Headers != nil {
+			if r.StatusCode == http.StatusTooManyRequests ||
+				r.StatusCode == http.StatusServiceUnavailable {
+				reportRetryAfter(r.Headers.Get("Retry-After"))
+			}
+		}
+	})
 
 	c.OnHTML("html", func(e *colly.HTMLElement) {
 		article = Article{
@@ -113,7 +154,7 @@ func scrapeArticle(articleURL, language string) (Article, error) {
 		}
 	})
 
-	time.Sleep(2 * time.Second)
+	time.Sleep(5 * time.Second)
 
 	if err := c.Visit(articleURL); err != nil {
 		return article, err
@@ -124,4 +165,20 @@ func scrapeArticle(articleURL, language string) (Article, error) {
 	}
 
 	return article, nil
+}
+
+// reportRetryAfter reports when Wikipedia allows requests again.
+func reportRetryAfter(value string) {
+	value = strings.TrimSpace(value)
+
+	// Default cooldown when no valid Retry-After is provided.
+	retryAt := time.Now().Add(time.Hour)
+
+	if seconds, err := strconv.Atoi(value); err == nil && seconds >= 0 {
+		retryAt = time.Now().Add(time.Duration(seconds) * time.Second)
+	} else if parsed, err := http.ParseTime(value); err == nil {
+		retryAt = parsed
+	}
+
+	fmt.Printf("RETRY_AFTER_UNTIL=%d\n", retryAt.Unix())
 }

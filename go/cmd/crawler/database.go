@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"maxi-knows/internal/storage"
+
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -57,19 +59,10 @@ func hasSearchResults(query, language, databaseURL string) (bool, error) {
 	}
 	defer db.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	pages, err := storage.SearchPagesQuery(db, query, language)
+	if err != nil {
+		return false, err
+	}
 
-	var exists bool
-
-	err = db.QueryRowContext(ctx, `
-		SELECT EXISTS (
-			SELECT 1
-			FROM pages
-			WHERE language = $1
-			  AND content ILIKE $2 ESCAPE ''
-		)
-	`, language, "%"+query+"%").Scan(&exists)
-
-	return exists, err
+	return len(pages) > 0, nil
 }

@@ -196,3 +196,5 @@ go/tests/e2e/*.db
 go/tests/e2e/*.db-shm
 go/tests/e2e/*.db-wal
 
+# Crawler runtime state
+.crawler-retry-after

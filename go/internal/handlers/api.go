@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"maxi-knows/internal/monitoring"
+	"maxi-knows/internal/storage"
 )
 
 func SearchAPIHandler(db *sql.DB) http.HandlerFunc {
@@ -27,35 +28,20 @@ func SearchAPIHandler(db *sql.DB) http.HandlerFunc {
 
 		monitoring.SearchRequests.WithLabelValues("api").Inc()
 
-		rows, err := db.Query(
-			"SELECT url, title, content FROM pages WHERE language = $1 AND content ILIKE $2 ESCAPE ''",
-			language, "%"+q+"%",
-		)
+		pages, err := storage.SearchPagesQuery(db, q, language)
 		if err != nil {
 			http.Error(w, "Database error", http.StatusInternalServerError)
 			return
 		}
 
-		defer rows.Close()
-
 		results := []SearchResult{}
 
-		for rows.Next() {
-			var result SearchResult
-			if err := rows.Scan(
-				&result.URL,
-				&result.Title,
-				&result.Description,
-			); err != nil {
-				http.Error(w, "Database error", http.StatusInternalServerError)
-				return
-			}
-			results = append(results, result)
-		}
-
-		if err := rows.Err(); err != nil {
-			http.Error(w, "Database error", http.StatusInternalServerError)
-			return
+		for _, page := range pages {
+			results = append(results, SearchResult{
+				URL:         page.URL,
+				Title:       page.Title,
+				Description: page.Content,
+			})
 		}
 
 		if len(results) == 0 {
