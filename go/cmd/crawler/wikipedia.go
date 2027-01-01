@@ -96,7 +96,7 @@ func findWikipediaArticle(query, language string) (string, error) {
 		}
 
 		return "", fmt.Errorf(
-			"Wikipedia API error: %s",
+			"wikipedia API error: %s",
 			result.Error.Code,
 		)
 	}
